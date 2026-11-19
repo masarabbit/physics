@@ -1,0 +1,72 @@
+OPTIMISATIONS — factory/app.js
+================================
+
+1. FIXED — Cache wrapper.getBoundingClientRect() (app.js:587)
+   Problem: hitCheckWalls() called wrapper.el.getBoundingClientRect() every 100ms per box,
+            forcing a layout reflow each call.
+   Fix:     Read dimensions once at startup into wrapper.size = { w, h } and reference
+            that instead. Only update on window resize if needed.
+
+2. FIXED — Convert directionClamp getter to a regular method (app.js:146)
+   Problem: directionClamp was a getter that returned a new object with 4 closures on every
+            call, inside the hot simulation loop (every tick, per tube segment).
+   Fix:     Replaced with clampDirection(dir, gravObj) method — no intermediate object
+            or closures allocated.
+
+3. FIXED — Cache walls array via setWalls() instead of a getter (app.js:345)
+   Problem: walls getter called ['u','d','l','r'].filter(...) on every access,
+            allocating a new array each time in the hot path.
+   Fix:     setWalls() stores the result as this.walls, called once on construction
+            and again when ports change.
+
+4. FIXED — Blob URL leak in saveConfig() (app.js:698)
+   Problem: URL.createObjectURL() was called but URL.revokeObjectURL() was never called,
+            leaking a blob URL on every save.
+   Fix:     Added URL.revokeObjectURL(url) after link.click().
+
+5. FIXED — readConfig this-binding (app.js:701)
+   Problem: reader.onload used const world = this (old pre-ES6 alias pattern) to capture
+            the world object because regular functions rebind this.
+   Fix:     Changed to an arrow function so this is captured lexically.
+
+6. FIXED — defaultConfig variable and manual null (app.js:993)
+   Problem: Storing the default config in a variable required manually setting it to null
+            afterwards to allow GC.
+   Fix:     Pass the config object literal directly to world.renderFromConfigs({...}),
+            so no reference is held and GC handles it automatically.
+
+7. NOT AN ISSUE — Event listener leaks in drag handlers (app.js:116-137)
+   Claim:   Arrow functions recreated on every drag make removeEventListener silently fail.
+   Reality: onGrab, onDrag, onLetGo are class field arrow functions — assigned once per
+            instance at construction. this.onLetGo is always the same stable reference,
+            so removeEventListener matches correctly.
+
+8. PENDING — contactElements.sort() every tick (app.js:681)
+   Problem: Sorts all contact elements every 100ms regardless of whether any positions
+            have changed. Unnecessary work when the scene is idle.
+   Suggestion: Only sort when a drag or move has occurred (dirty flag).
+
+9. PENDING — gravObjsInContact getter scans all objects every call (app.js:191)
+   Problem: world.objects.filter(o => o.elInContact === this) runs O(n) and allocates
+            a new array every time it's accessed, including during drag.
+   Suggestion: Cache or track which objects are in contact rather than scanning on demand.
+
+
+The main sources running every 100ms tick:
+
+1. String allocations in setPos() (app.js:67)
+Every object calls setPos() every tick, which creates new strings via template literals (translate(${...}px, ${...}px)). With 60+ objects that's 60+ strings discarded per tick.
+
+2. world.objects.filter(o => o.base === this) in move() (app.js:618)
+Creates a new array every tick for every box that is on a surface.
+
+3. elInContact getter creates a new closure every access (app.js:577)
+world.contactElements.find(el => { ... }) — the arrow function is a fresh closure each time the getter is called, which is once per tick per box.
+
+4. gravObjsInContact getter (app.js:191)
+Same issue — world.objects.filter(...) creates a new array every access.
+
+5. Sort comparator closure (app.js:681)
+(a, b) => a.pos.y - b.pos.y is re-created on every tick.
+
+The fluctuation pattern — memory rises as allocations accumulate, then drops when GC runs — is expected and not a leak. It only becomes a problem if the peaks keep climbing over time (which would indicate actual retained references).
