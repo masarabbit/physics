@@ -99,7 +99,7 @@ window.addEventListener('DOMContentLoaded', ()=>{
           s.el.setAttribute('pose', 'walk')
           s.setPos({ x: machineBottom.size.w + 200, y: machineBottom.size.h })
         },
-        delay: 2000,
+        delay: 900,
       }
       const jumpOut = {
         action: s => {
@@ -160,7 +160,7 @@ window.addEventListener('DOMContentLoaded', ()=>{
               y: s.pos.y
             })
           },
-          delay: distance * 10,
+          delay: distance * 9,
         }]: []),
         ...(isJumpGrabbing ? [{
           action: s => {
@@ -193,7 +193,7 @@ window.addEventListener('DOMContentLoaded', ()=>{
             })
             capsule.remove()
           },
-          delay: 900,
+          delay: 400,
         },
         {
           action: s => {
